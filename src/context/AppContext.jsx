@@ -1,6 +1,11 @@
-import { createContext, useContext, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 const AppContext = createContext(null);
+
+const STORAGE_KEYS = {
+  users: "knit_users",
+  session: "knit_session",
+};
 
 const featuredSkills = [
   { name: "Python", learners: 128, color: "from-teal-400/20 to-cyan-400/20" },
@@ -8,6 +13,17 @@ const featuredSkills = [
   { name: "Spoken English", learners: 97, color: "from-gold-400/20 to-yellow-200/10" },
   { name: "UI Design", learners: 61, color: "from-violet-400/20 to-fuchsia-300/20" },
 ];
+
+const defaultProfile = {
+  id: "preview-user",
+  name: "Your Profile",
+  email: "user@knit.demo",
+  password: "",
+  city: "Your City",
+  wallet: 0,
+  skillsOffered: ["Add your skills"],
+  skillsWanted: ["Choose what to learn"],
+};
 
 const nearbyMembers = [
   {
@@ -39,25 +55,163 @@ const platformStats = [
   { label: "Hyperlocal circles", value: "96" },
 ];
 
+const starterUsers = [
+  {
+    id: "starter-aarav",
+    name: "Aarav Sharma",
+    email: "aarav@knit.local",
+    password: "pass1234",
+    city: "Delhi",
+    wallet: 10,
+    skillsOffered: ["JavaScript", "React"],
+    skillsWanted: ["Public Speaking", "Spanish"],
+  },
+];
+
+function readStorage(key, fallback) {
+  if (typeof window === "undefined") {
+    return fallback;
+  }
+
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeStorage(key, value) {
+  if (typeof window === "undefined") {
+    return;
+  }
+
+  window.localStorage.setItem(key, JSON.stringify(value));
+}
+
 export function AppProvider({ children }) {
-  const [wallet, setWallet] = useState(14);
-  const [profile] = useState({
-    name: "Riya Mehta",
-    city: "New Delhi",
-    skillsOffered: ["UI Design", "Branding", "Canva"],
-    skillsWanted: ["Spanish", "Guitar"],
+  const [users, setUsers] = useState(() => {
+    const storedUsers = readStorage(STORAGE_KEYS.users, null);
+    return storedUsers?.length ? storedUsers : starterUsers;
   });
+  const [sessionUserId, setSessionUserId] = useState(() => readStorage(STORAGE_KEYS.session, null));
+  const [authMode, setAuthMode] = useState("register");
+  const [pendingVerification, setPendingVerification] = useState(null);
+  const [authError, setAuthError] = useState("");
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.users, users);
+  }, [users]);
+
+  useEffect(() => {
+    writeStorage(STORAGE_KEYS.session, sessionUserId);
+  }, [sessionUserId]);
+
+  const currentUser = users.find((user) => user.id === sessionUserId) || null;
+  const profile = currentUser || defaultProfile;
+  const wallet = currentUser?.wallet ?? defaultProfile.wallet;
+  const isAuthenticated = Boolean(currentUser);
+
+  const clearAuthError = () => setAuthError("");
+
+  const startVerification = (payload) => {
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setPendingVerification({
+      ...payload,
+      code,
+      createdAt: Date.now(),
+    });
+    setAuthError("");
+  };
+
+  const registerUser = ({ name, email, password, city, skillsOffered, skillsWanted }) => {
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (users.some((user) => user.email === normalizedEmail)) {
+      setAuthError("This email is already registered.");
+      return false;
+    }
+
+    const newUser = {
+      id: `user-${Date.now()}`,
+      name: name.trim(),
+      email: normalizedEmail,
+      password,
+      city: city.trim() || "Your city",
+      wallet: 6,
+      skillsOffered: skillsOffered.length ? skillsOffered : ["General Mentoring"],
+      skillsWanted: skillsWanted.length ? skillsWanted : ["New Skills"],
+    };
+
+    startVerification({ type: "register", user: newUser, email: newUser.email });
+    return true;
+  };
+
+  const loginUser = ({ email, password }) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingUser = users.find((user) => user.email === normalizedEmail && user.password === password);
+
+    if (!existingUser) {
+      setAuthError("Invalid email or password.");
+      return false;
+    }
+
+    startVerification({ type: "login", userId: existingUser.id, email: existingUser.email });
+    return true;
+  };
+
+  const verifyTwoFactorCode = (code) => {
+    if (!pendingVerification) {
+      setAuthError("No verification is pending right now.");
+      return false;
+    }
+
+    if (pendingVerification.code !== code) {
+      setAuthError("Verification code is incorrect.");
+      return false;
+    }
+
+    if (pendingVerification.type === "register") {
+      setUsers((currentUsers) => [...currentUsers, pendingVerification.user]);
+      setSessionUserId(pendingVerification.user.id);
+    }
+
+    if (pendingVerification.type === "login") {
+      setSessionUserId(pendingVerification.userId);
+    }
+
+    setPendingVerification(null);
+    setAuthError("");
+    return true;
+  };
+
+  const logout = () => {
+    setSessionUserId(null);
+    setPendingVerification(null);
+    setAuthMode("login");
+    setAuthError("");
+  };
 
   const value = useMemo(
     () => ({
-      wallet,
-      setWallet,
-      profile,
       featuredSkills,
       nearbyMembers,
       platformStats,
+      profile,
+      wallet,
+      isAuthenticated,
+      currentUser,
+      authMode,
+      setAuthMode,
+      authError,
+      clearAuthError,
+      pendingVerification,
+      registerUser,
+      loginUser,
+      verifyTwoFactorCode,
+      logout,
     }),
-    [wallet, profile]
+    [authError, authMode, currentUser, isAuthenticated, pendingVerification, profile, wallet]
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

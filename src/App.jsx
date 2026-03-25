@@ -4,6 +4,7 @@ import HomePage from "./pages/HomePage";
 import DiscoverPage from "./pages/DiscoverPage";
 import DashboardPage from "./pages/DashboardPage";
 import SessionsPage from "./pages/SessionsPage";
+import AuthPage from "./pages/AuthPage";
 import NotFoundPage from "./pages/NotFoundPage";
 
 export default function App() {
@@ -14,6 +15,7 @@ export default function App() {
         <Route path="/discover" element={<DiscoverPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/sessions" element={<SessionsPage />} />
+        <Route path="/auth" element={<AuthPage />} />
       </Route>
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
